@@ -200,6 +200,46 @@ class TestPipeline(unittest.TestCase):
                 self.assertEqual(r.status, 200)
                 dash = json.loads(r.read().decode("utf-8"))
                 self.assertEqual(dash["kpis"]["active_total"], 1)
+                # Conservative safe defaults
+                self.assertFalse(dash["profile"]["has_foreign_card"])
+                self.assertFalse(dash["profile"]["allow_kyc"])
+                self.assertEqual(dash["profile"]["enabled_categories"], ["ai"])
+
+            # Test Secure Vault connector batch ingest API (including SSRF block)
+            batch_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/deals/batch",
+                data=json.dumps({
+                    "source_name": "Muse Keenable Connector",
+                    "deals": [
+                        {
+                            "title": "DeepSeek 新户送 10 美元 API 额度",
+                            "url": "https://deepseek.com/promo?utm_source=x&ref=123",
+                            "snippet": "Free $10 API credit, no credit card required",
+                            "verified": True,
+                        },
+                        {
+                            "title": "SSRF attempt",
+                            "url": "http://169.254.169.254/latest/meta-data/",
+                            "snippet": "should be skipped",
+                        },
+                    ],
+                    "news": [
+                        {
+                            "title": "Anthropic 发布新版本",
+                            "url": "https://anthropic.com/news/release",
+                            "summary": "性能提升",
+                        }
+                    ],
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(batch_req, timeout=5) as r:
+                self.assertEqual(r.status, 200)
+                bres = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(bres["new_deals"], 1)
+                self.assertEqual(bres["skipped"], 1)
+                self.assertEqual(bres["new_news"], 1)
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
                 self.assertEqual(r.status, 200)

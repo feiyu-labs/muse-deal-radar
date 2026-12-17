@@ -58,9 +58,14 @@ python3 backend/server.py --port 8787
 
 ## 部署到 Meta Muse
 
-1. 把 `KEENABLE_API_KEY`（以及可选的 `DEEPSEEK_API_KEY`）放进 `.env` 并执行 `chmod 600 .env`。
-2. 运行 `bash muse/deploy_to_muse.sh`，脚本会自动配置 `systemd --user` 常驻自启（不可用时自动降级为 `crontab @reboot`），保证虚拟机重启后服务不断。
-3. 把 [muse/MUSE_BOOTSTRAP_PROMPT.md](muse/MUSE_BOOTSTRAP_PROMPT.md) 里的内容发给 Meta Muse，固定侧边栏 Space 并加载 [muse/SKILL.md](muse/SKILL.md)。
+针对真实 Meta Muse Secure VM 的运行机制（无 `crontab` 与 `systemd --user`，侧边栏为原生 Space，密钥存放在 Secure Vault），推荐采用「传感器 + 原生 Space」分工：
+
+1. **密钥留在 Muse Secure Vault**：把 Keenable 接成 Muse 自定义连接器，不把密钥写进聊天记录或 `.env`。
+2. **本地引擎做传感器与队列**：在虚拟机内用系统级 `systemd`（`bash muse/deploy_to_muse.sh` 已支持）加 Muse 定时恢复检查托管 `127.0.0.1:8787`。
+3. **批量灌入连接器结果**：Muse 用连接器搜到新优惠后，通过 `POST http://127.0.0.1:8787/api/deals/batch` 或 `python3 backend/cli.py ingest-stdin` 写入本地引擎完成去重、去推广参数、打分和排队。
+4. **原生 Space 对接**：让 Muse 建一个原生侧边栏 Space 读取本地 API，保留内置 React 页面作为本机或运维看板。
+
+直接参考 [muse/MUSE_BOOTSTRAP_PROMPT.md](muse/MUSE_BOOTSTRAP_PROMPT.md) 与 [muse/SKILL.md](muse/SKILL.md)。仓库默认画像为保守安全配置（默认只开 AI 赛道，不假设外卡或实名），确认你的条件后再按需开启其他分类。
 
 ## 安全设计
 

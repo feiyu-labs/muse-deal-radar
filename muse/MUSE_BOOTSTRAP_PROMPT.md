@@ -1,17 +1,13 @@
-# 直接发给 Meta Muse 的部署与接管指令
+# 发给 Meta Muse 的适配部署提示词（原生 Space + Secure Vault 版）
 
-把下面这段话发给 Meta Muse，并通过 Muse 凭据或 `.env` 放入你的 `KEENABLE_API_KEY`（可选配 `DEEPSEEK_API_KEY` 用于自动中文化精炼）：
+不要把任何 API Key 直接贴在聊天里。先将下面这段提示词发给 **Meta Muse**，再在 Muse 弹出的 **Secure Vault 安全连接页**里填入你的 Keenable API Key：
 
 ---
 
-> 请帮我在 Muse 虚拟机里部署并常驻运行「优惠雷达」，后续按优先级帮我自动领取高匹配优惠：
+> 请帮我把 `https://github.com/feiyu-labs/muse-deal-radar.git` 克隆到 `~/muse-deal-radar`，并按 Meta Muse 原生架构完成部署，作为我的「优惠雷达」传感器和待领任务队列：
 >
-> 1. 克隆仓库到 `~/muse-deal-radar`：`git clone https://github.com/feiyu-labs/muse-deal-radar.git ~/muse-deal-radar`。
-> 2. 将我的 `KEENABLE_API_KEY`（以及可选的 `DEEPSEEK_API_KEY`）写入 `.env` 并设权限 `chmod 600 .env`，不要在聊天里回显密钥。
-> 3. 运行 `bash muse/deploy_to_muse.sh`（会自动配置 `systemd --user` 或 `crontab` 重启自启、初始化免费云端监控，并在 `http://127.0.0.1:8787` 启动看板和定时扫描）。
-> 4. 把 `http://127.0.0.1:8787` 固定为我的侧边栏 Space，名称叫「优惠雷达」。
-> 5. 加载 `muse/SKILL.md` 作为常驻技能并按以下规则协同工作：
->    - 我会在你的内置浏览器里提前登录好常用账号（Google、GitHub、AI 平台等）；
->    - 每当我在看板把优惠「派给 Muse」或你定期检查 `python3 backend/cli.py queue-next` 时，按 P0 → P1 → P2 顺序去领；
->    - 凡是遇到未登录、验证码、绑卡支付、实名认证或充值门槛，立即暂停、写回 `needs_approval` 并通知我接管；
->    - 领完免费试用后顺手用 `--renew-at` 记入续费提醒；每天检查一次 `trials`，扣费前 3 天主动提醒我退订。
+> 1. **先走安全连接（Secure Vault）**：帮我创建 Keenable 自定义连接器，弹安全输入页让我填写 `KEENABLE_API_KEY`（不要把密钥写入 `.env`、代码或日志）。连接成功后先做一次只读验证。
+> 2. **用 Muse 原生机制常驻本地引擎**：在 `127.0.0.1:8787` 运行 `python3 backend/server.py --host 127.0.0.1 --port 8787`（优先用系统级 `systemd` 托管，并加一个定时恢复检查，防止虚拟机更换或重启后掉线）。
+> 3. **传感器与连接器打通**：仓库本身支持零本地密钥运行；你通过 Secure Vault 的 Keenable 连接器搜到新活动后，直接用 `POST http://127.0.0.1:8787/api/deals/batch` 或 `python3 backend/cli.py ingest-stdin` 灌入优惠雷达做去重、去推广参数、中文化精炼、打分和排队。
+> 4. **构建原生侧边栏 Space**：为我创建一个名为「优惠雷达」的原生 Muse Space，对接 `http://127.0.0.1:8787/api/*`，展示高匹配优惠、待领队列、执行状态和试用续费预警，并支持我点「派给 Muse」把任务送进执行队列。
+> 5. **确认画像与安全闸门**：先和我确认我要关注的赛道和个人条件（地区、外卡、实名、学生邮箱），再更新 `POST /api/profile`。加载 `muse/SKILL.md` 执行待领队列时，凡遇到未登录、验证码、绑卡、支付、充值或实名认证，一律停止并标为 `needs_approval` 等我接管；每天检查一次试用续费提醒，扣费前 3 天通知我。

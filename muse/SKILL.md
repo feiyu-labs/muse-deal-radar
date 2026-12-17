@@ -1,70 +1,66 @@
 ---
 name: muse-deal-radar
-description: "优惠雷达执行技能：按优先级从待领队列取出优惠并用 Muse 已登录的浏览器自动领取，同时支持核实新链接、管理试用续费提醒和云端防休眠监控。"
+description: "优惠雷达 Muse 协同技能：将本地 127.0.0.1:8787 作为传感器与优先级队列，配合 Muse Secure Vault 连接器灌入情报、在原生 Space 展示，并按安全闸门自动领取高匹配优惠。"
 ---
 
-# 优惠雷达 · Muse 自动执行技能
+# 优惠雷达 · Muse 协同执行技能
 
-用户已在你的 Muse 虚拟机浏览器中登录好常用账号（如 GitHub、Google、OpenAI、Claude、Cloudflare 等）。你的职责是配合本地 `http://127.0.0.1:8787` 看板，**按优先级安全地执行优惠领取，并把结果实时回写到看板**。
+本仓库在 Meta Muse 虚拟机内定位为**本地传感器、去重打分引擎与待领任务队列**（监听 `http://127.0.0.1:8787`），由 Muse 负责：
+1. 通过 **Secure Vault / 自定义连接器**安全管理 Keenable 等外部密钥（严禁把密钥写入 `.env`、代码或聊天记录）；
+2. 构建名为「优惠雷达」的**原生 Muse Space**，读取 `http://127.0.0.1:8787/api/*` 展示高匹配优惠、待领队列和续费提醒；
+3. 按优先级用用户已登录的内置浏览器安全领取优惠，并把结果回写队列。
 
-## 一、核心执行闭环（按优先级自动去领）
+## 一、把连接器检索结果喂给传感器（无需本地密钥）
 
-每当用户让你“去把队列里的优惠领一下”，或定时巡检执行队列时，严格按以下 4 步循环：
+当 Muse 通过自己的 Secure Vault Keenable 连接器搜到新优惠或 AI 动态时，直接批量推入本地引擎做去重、去推广参数、中文化精炼、风险审计和双评分：
+
+```bash
+# 方式 A：通过标准输入管道批量导入 JSON
+echo '{"deals":[{"title":"...","url":"https://...","snippet":"..."}],"news":[]}' \
+  | python3 backend/cli.py ingest-stdin --source "Muse Keenable 连接器"
+
+# 方式 B：直接调用本地 HTTP 接口
+# POST http://127.0.0.1:8787/api/deals/batch
+# Body: {"deals": [...], "news": [...], "source_name": "Muse Keenable 连接器"}
+```
+
+## 二、按优先级自动领取闭环
 
 1. **取下一条最高优先级任务**：
    ```bash
    python3 backend/cli.py queue-next
    ```
-   返回字段包含 `deal_id`、`priority`（P0→P1→P2）、`target_url`、`login_domain`、`auto_claimable`、`steps`。若 `has_task` 为 `false` 则结束。
-
-2. **开始前标记执行中**：
+2. **标记执行中**：
    ```bash
-   python3 backend/cli.py queue-update <deal_id> --status running --log "正在打开页面检查登录状态"
+   python3 backend/cli.py queue-update <deal_id> --status running --log "正在打开官方页面检查登录状态"
+   ```
+3. **执行与强制安全闸门**：
+   - 仅使用 Muse 浏览器中用户已登录的会话；
+   - **遇到以下任意情况，立即停止并标记 `needs_approval` 通知用户接管**：未登录/登录失效、验证码/人机校验、绑卡支付、实名认证、充值/交易门槛、需接受付费条款；
+   - 不绕过平台限制，不使用多账号薅取。
+   ```bash
+   python3 backend/cli.py queue-update <deal_id> --status needs_approval --log "遇到验证码或需确认绑卡，请在浏览器接管"
+   ```
+4. **回写结果（试用顺手登记续费提醒）**：
+   ```bash
+   python3 backend/cli.py queue-update <deal_id> --status done --log "已领取 $25 额度" --renew-at 2027-01-16 --monthly-cost "$20/月"
    ```
 
-3. **在内置浏览器中执行领取（安全闸门红线）**：
-   - 打开 `target_url`，复用用户已登录的会话；
-   - **遇到以下任意情况，立即停止操作，严禁自作主张**：
-     - 账号未登录或会话过期；
-     - 出现验证码 / 人机校验；
-     - 涉及绑定信用卡/扣费支付、上传证件/实名认证、或需要充值转账。
-   - 遇到上述情况时，立刻把状态改为 `needs_approval` 并通知用户在浏览器接管：
-     ```bash
-     python3 backend/cli.py queue-update <deal_id> --status needs_approval --log "需要你在浏览器中登录或确认绑卡/验证码"
-     ```
-
-4. **领取完成后回写结果（试用自动设提醒）**：
-   ```bash
-   # 普通免费额度 / 领取码
-   python3 backend/cli.py queue-update <deal_id> --status done --log "已领取 $25 额度，有效期至 2027-01-15"
-
-   # 若为自动续费试用，顺手登记扣费日（到期前 3 天首页标红预警）
-   python3 backend/cli.py queue-update <deal_id> --status done --log "已开通 1 个月免费试用" --renew-at 2027-01-16 --monthly-cost "$20/月"
-   ```
-
-## 二、日常辅助指令
+## 三、常驻健康检查与日常命令
 
 ```bash
-# 查看概览、待领任务和续费预警
+# 检查概览、待领队列、续费提醒
 python3 backend/cli.py summary
 python3 backend/cli.py queue-list
 python3 backend/cli.py trials
 
-# 把高匹配且免绑卡的优惠一键排入队列
-python3 backend/cli.py queue-auto --min-fit 80
-
-# 用户随手发来一条新活动链接：实时核实并直接入队
+# 核实单条用户发来的链接并入队
 python3 backend/cli.py intake "<URL>" --notes "<说明>" --enqueue
 
-# 立即扫描 / 复核临期活动 / 开启免费云端监控
-python3 backend/cli.py scan --tier fast
-python3 backend/cli.py scan --tier full
+# 批量复核临期和未核实活动
 python3 backend/cli.py verify-batch --max 8
-python3 backend/cli.py bootstrap-monitors
 ```
 
-## 三、回答与风控要求
-
-- 所有金额、截止日期和领取条件必须来自原文，没写就说“未公布”，不编造。
-- 每天检查一次 `trials`，若有 3 天内即将扣费的试用订阅，主动发消息提醒用户退订或锁卡。
-- 若 `http://127.0.0.1:8787` 未监听，执行 `bash muse/deploy_to_muse.sh` 拉起服务。
+- 默认画像为保守安全配置（仅开启 AI 赛道、默认无外卡且不接受实名），须与用户确认真实条件后再更新 `POST /api/profile`。
+- 每天检查一次 `trials`，扣费前 3 天主动提醒用户取消续费或锁卡。
+- 若 `http://127.0.0.1:8787/api/health` 不可达，通过系统级 `systemd` 或 `bash muse/deploy_to_muse.sh` 自动拉起。

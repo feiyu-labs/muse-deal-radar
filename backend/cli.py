@@ -12,7 +12,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from backend.collector import intake_deal_from_user, run_patrol_cycle, run_verify_cycle
+from backend.collector import ingest_batch_items, intake_deal_from_user, run_patrol_cycle, run_verify_cycle
 from backend.db import (
     auto_enqueue_high_priority,
     create_trial,
@@ -51,6 +51,10 @@ def main() -> None:
     p_intake.add_argument("--category", default="")
     p_intake.add_argument("--notes", default="")
     p_intake.add_argument("--enqueue", action="store_true")
+
+    p_batch = sub.add_parser("ingest-stdin", help="从标准输入批量导入 JSON（供 Muse Secure Vault 连接器推送）")
+    p_batch.add_argument("--source", default="Muse 连接器")
+    p_batch.add_argument("--auto-enqueue", action="store_true")
 
     # Muse Auto-Claim Execution Queue commands
     sub.add_parser("queue-list", help="查看待 Muse 执行的任务队列")
@@ -93,6 +97,18 @@ def main() -> None:
                 enqueue=args.enqueue,
             )
             print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif args.cmd == "ingest-stdin":
+            payload = json.loads(sys.stdin.read() or "{}")
+            deals_in = payload if isinstance(payload, list) else (payload.get("deals") or payload.get("results") or [])
+            news_in = [] if isinstance(payload, list) else (payload.get("news") or [])
+            res = ingest_batch_items(
+                conn,
+                deals_in=deals_in,
+                news_in=news_in,
+                source_name=args.source,
+                auto_enqueue_safe=args.auto_enqueue,
+            )
+            print(json.dumps({"ok": True, **res}, ensure_ascii=False, indent=2))
         elif args.cmd == "queue-list":
             deals = list_deals(conn, tab="queue", limit=50)
             print(json.dumps({"count": len(deals), "queue": deals}, ensure_ascii=False, indent=2))

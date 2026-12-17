@@ -18,6 +18,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from backend.collector import (
+    ingest_batch_items,
     intake_deal_from_user,
     rescore_all_deals,
     reverify_existing_deal,
@@ -349,6 +350,17 @@ def make_handler(db_path: Path | None = None, web_dir: Path | None = None):
                         notes=body.get("notes", ""),
                         live_verify=bool(body.get("live_verify", True)),
                         enqueue=bool(body.get("enqueue", False)),
+                    )
+                    self._send_json({"ok": True, **res})
+                    return
+
+                if path == "/api/deals/batch":
+                    res = ingest_batch_items(
+                        conn,
+                        deals_in=body.get("deals") or [],
+                        news_in=body.get("news") or [],
+                        source_name=str(body.get("source_name") or "Muse 连接器"),
+                        auto_enqueue_safe=bool(body.get("auto_enqueue_safe", False)),
                     )
                     self._send_json({"ok": True, **res})
                     return

@@ -27,8 +27,13 @@ CATEGORIES = [
 CATEGORY_KEYS = {c["key"] for c in CATEGORIES}
 
 TRACK_PRESETS = {
+    "ai_safe": {
+        "name": "AI 订阅与额度（安全默认）",
+        "description": "默认只看 AI 订阅与免费 API 额度，不假设外卡或实名，确认个人条件后再扩展其他赛道。",
+        "enabled_categories": ["ai"],
+    },
     "hunter_core": {
-        "name": "主力羊毛（不含常规软件会员）",
+        "name": "全能羊毛（不含常规软件会员）",
         "description": "关注 AI 订阅、免费额度、云服务、银行 U 卡和加密活动，屏蔽影音与常规软件会员。",
         "enabled_categories": ["ai", "vps", "bank_ucard", "crypto"],
     },
@@ -51,13 +56,13 @@ TRACK_PRESETS = {
 
 DEFAULT_PROFILE = {
     "region": "CN",
-    "has_foreign_card": True,
+    "has_foreign_card": False,
     "has_edu_email": False,
-    "allow_kyc": True,
+    "allow_kyc": False,
     "hide_aff_only": True,
     "min_fit_score": 0,
-    "preset": "hunter_core",
-    "enabled_categories": ["ai", "vps", "bank_ucard", "crypto"],
+    "preset": "ai_safe",
+    "enabled_categories": ["ai"],
     "alert_threshold": 82,
     "auto_enqueue_safe": False,
     "include_community_feed": os.environ.get("GDH_INCLUDE_COMMUNITY_FEED", "1") != "0",

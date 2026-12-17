@@ -361,6 +361,96 @@ def intake_deal_from_user(
     }
 
 
+def ingest_batch_items(
+    conn: sqlite3.Connection,
+    *,
+    deals_in: list[dict[str, Any]] | None = None,
+    news_in: list[dict[str, Any]] | None = None,
+    source_name: str = "Muse 连接器",
+    auto_enqueue_safe: bool = False,
+) -> dict[str, Any]:
+    """Ingest external search results (e.g., from Meta Muse Secure Vault Keenable connector) safely."""
+    from backend.verifier import clean_and_canonicalize_url, infer_vendor, make_fingerprint
+
+    profile = get_profile(conn)
+    valid_deals: list[dict[str, Any]] = []
+    skipped = 0
+
+    for item in deals_in or []:
+        url = (item.get("official_url") or item.get("source_url") or item.get("url") or "").strip()
+        safe, _ = is_safe_public_url(url, resolve_dns=False)
+        if not safe:
+            skipped += 1
+            continue
+        valid_deals.append({
+            "title_zh": item.get("title_zh") or item.get("title") or "",
+            "title_en": item.get("title_en") or item.get("title") or "",
+            "vendor": item.get("vendor") or "",
+            "category": item.get("category") or "",
+            "offer_zh": item.get("offer_zh") or item.get("snippet") or item.get("summary") or "",
+            "conditions_zh": item.get("conditions_zh") or "",
+            "evidence_quote": item.get("evidence_quote") or item.get("snippet") or "",
+            "source_url": item.get("source_url") or url,
+            "official_url": item.get("official_url") or "",
+            "source_name": item.get("source_name") or source_name,
+            "verified": bool(item.get("verified")),
+            "deadline": item.get("deadline"),
+            "value_text": item.get("value_text") or "",
+            "value_usd": item.get("value_usd"),
+        })
+
+    _polish_deal_candidates_zh(valid_deals)
+
+    new_deals = 0
+    updated_deals = 0
+    for raw in valid_deals:
+        enriched = enrich_candidate_deal(raw, profile)
+        if not enriched.get("title_zh") or not enriched.get("clean_url"):
+            skipped += 1
+            continue
+        _, is_new = upsert_deal(conn, enriched)
+        if is_new:
+            new_deals += 1
+        else:
+            updated_deals += 1
+
+    valid_news: list[dict[str, Any]] = []
+    for n in news_in or []:
+        url = (n.get("url") or "").strip()
+        title = strip_markdown(n.get("title") or "")
+        safe, _ = is_safe_public_url(url, resolve_dns=False)
+        if not safe or not title:
+            continue
+        clean_url, _ = clean_and_canonicalize_url(url)
+        valid_news.append({
+            "fingerprint": make_fingerprint(clean_url, title, source_name),
+            "title": title[:160],
+            "vendor": n.get("vendor") or infer_vendor(title, clean_url),
+            "summary": strip_markdown(n.get("summary") or n.get("snippet") or "")[:200],
+            "url": clean_url,
+            "source_name": n.get("source_name") or source_name,
+            "importance": int(n.get("importance", 4)),
+            "published_at": n.get("published_at") or now_iso(),
+            "tags": n.get("tags") or ["AI 动态"],
+        })
+
+    _polish_news_zh(valid_news)
+    new_news = sum(1 for n in valid_news if upsert_ai_news(conn, n))
+
+    auto_queued = 0
+    if auto_enqueue_safe or profile.get("auto_enqueue_safe"):
+        auto_queued = auto_enqueue_high_priority(conn, min_fit=int(profile.get("alert_threshold", 82)), safe_only=True)
+
+    conn.commit()
+    return {
+        "new_deals": new_deals,
+        "updated_deals": updated_deals,
+        "new_news": new_news,
+        "skipped": skipped,
+        "auto_queued": auto_queued,
+    }
+
+
 def reverify_existing_deal(
     conn: sqlite3.Connection,
     deal_id: int,

@@ -66,9 +66,14 @@ Open `http://127.0.0.1:8787`. The server starts with a 30-minute AI fast lane, a
 
 ## Deploy on Meta Muse
 
-1. Copy `.env.example` to `.env` (or inject `KEENABLE_API_KEY` via Muse secrets) and lock permissions with `chmod 600 .env`.
-2. Run `bash muse/deploy_to_muse.sh`. It registers a `systemd --user` service (with `crontab @reboot` fallback) so the dashboard survives VM restarts.
-3. Send the prompt in [muse/MUSE_BOOTSTRAP_PROMPT.md](muse/MUSE_BOOTSTRAP_PROMPT.md) to Meta Muse to pin the Space and load [muse/SKILL.md](muse/SKILL.md).
+In a real Meta Muse Secure VM (`systemd-nspawn` without `crontab` or `systemd --user`), the cleanest split is:
+
+1. **Keep secrets in Meta Muse Secure Vault** (as a Keenable custom connector) — never paste keys into chat or `.env`.
+2. **Run this repo as your local sensor & queue engine** on `127.0.0.1:8787` via system-level `systemd` (supported by `bash muse/deploy_to_muse.sh` when run as root) plus a Muse scheduled health check.
+3. **Feed connector results into the engine** via `POST http://127.0.0.1:8787/api/deals/batch` or `python3 backend/cli.py ingest-stdin` for dedup, tracking-param stripping, Chinese polishing, and dual scoring.
+4. **Build a native Meta Muse Space** backed by `http://127.0.0.1:8787/api/*` (while keeping the bundled React dashboard for local/ops preview).
+
+Copy the ready-to-use prompt from [muse/MUSE_BOOTSTRAP_PROMPT.md](muse/MUSE_BOOTSTRAP_PROMPT.md) and load [muse/SKILL.md](muse/SKILL.md). By default, the profile starts conservatively (AI deals only, no foreign card or KYC assumed) until you confirm your own eligibility.
 
 ## Muse auto-claim workflow
 
